@@ -1,0 +1,1057 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+      content="width=device-width,
+               initial-scale=1.0,
+               viewport-fit=cover">
+
+<title>Invitation</title>
+
+<style>
+
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    padding: 0;
+
+    width: 100%;
+    height: 100%;
+
+    background: #000;
+
+    overflow: hidden;
+}
+
+body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.video-wrapper {
+    position: relative;
+
+    width: 100vw;
+    height: 100dvh;
+
+    background: #000;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+video {
+    display: block;
+
+    width: 100%;
+    height: 100%;
+
+    object-fit: contain;
+
+    background: #000;
+}
+
+.loading {
+    position: absolute;
+
+    top: 50%;
+    left: 50%;
+
+    transform: translate(-50%, -50%);
+
+    padding: 10px 16px;
+
+    border-radius: 30px;
+
+    background: rgba(0,0,0,.75);
+
+    color: #fff;
+
+    font-family: Arial, sans-serif;
+
+    font-size: 14px;
+
+    pointer-events: none;
+
+    opacity: 0;
+
+    transition: opacity .2s ease;
+}
+
+.loading.show {
+    opacity: 1;
+}
+
+</style>
+
+</head>
+
+
+<body>
+
+
+<div class="video-wrapper">
+
+    <video
+        id="invitationVideo"
+        controls
+        playsinline
+        preload="metadata">
+    </video>
+
+    <div
+        id="loading"
+        class="loading">
+        Loading video...
+    </div>
+
+</div>
+
+
+<script>
+
+/*
+===========================================================
+VIDEO FILES
+===========================================================
+*/
+
+const VIDEO_SOURCES = {
+
+    240: "invitation-240p.mp4",
+
+    360: "invitation-360p.mp4",
+
+    480: "invitation-480p.mp4",
+
+    720: "invitation-720p.mp4",
+
+    1080: "invitation-1080p.mp4",
+
+    1440: "invitation-1440p.mp4"
+
+};
+
+
+/*
+===========================================================
+AVAILABLE QUALITIES
+===========================================================
+*/
+
+const QUALITIES = [
+    240,
+    360,
+    480,
+    720,
+    1080,
+    1440
+];
+
+
+/*
+===========================================================
+VIDEO ELEMENTS
+===========================================================
+*/
+
+const video =
+    document.getElementById("invitationVideo");
+
+const loading =
+    document.getElementById("loading");
+
+
+/*
+===========================================================
+CURRENT STATE
+===========================================================
+*/
+
+let currentQuality = null;
+
+let switching = false;
+
+let autoMode = true;
+
+let qualityTimer = null;
+
+
+/*
+===========================================================
+NETWORK INFORMATION
+===========================================================
+*/
+
+function getConnection() {
+
+    return (
+        navigator.connection ||
+        navigator.mozConnection ||
+        navigator.webkitConnection ||
+        null
+    );
+
+}
+
+
+/*
+===========================================================
+GET NETWORK SCORE
+===========================================================
+
+Returns an approximate usable bandwidth category.
+
+===========================================================
+*/
+
+function getNetworkLimit() {
+
+    const connection =
+        getConnection();
+
+
+    /*
+    No Network Information API
+    */
+
+    if (!connection) {
+
+        return 1080;
+
+    }
+
+
+    /*
+    Data Saver
+    */
+
+    if (connection.saveData) {
+
+        return 360;
+
+    }
+
+
+    /*
+    Effective connection type
+    */
+
+    const type =
+        connection.effectiveType || "";
+
+
+    /*
+    Very slow connections
+    */
+
+    if (type === "slow-2g") {
+
+        return 240;
+
+    }
+
+
+    if (type === "2g") {
+
+        return 360;
+
+    }
+
+
+    if (type === "3g") {
+
+        return 720;
+
+    }
+
+
+    /*
+    Downlink estimate
+    */
+
+    const downlink =
+        Number(connection.downlink) || 0;
+
+
+    if (downlink > 0) {
+
+        if (downlink < 0.7) {
+
+            return 240;
+
+        }
+
+        if (downlink < 1.5) {
+
+            return 360;
+
+        }
+
+        if (downlink < 3) {
+
+            return 480;
+
+        }
+
+        if (downlink < 6) {
+
+            return 720;
+
+        }
+
+        if (downlink < 10) {
+
+            return 1080;
+
+        }
+
+        return 1440;
+
+    }
+
+
+    /*
+    Unknown speed
+    */
+
+    return 1080;
+
+}
+
+
+/*
+===========================================================
+GET ACTUAL VIDEO DISPLAY SIZE
+===========================================================
+*/
+
+function getVideoDisplayWidth() {
+
+    const rect =
+        video.getBoundingClientRect();
+
+
+    /*
+    The actual CSS-pixel width of the video
+    on the visitor's screen.
+    */
+
+    let width =
+        rect.width;
+
+
+    /*
+    Fallback
+    */
+
+    if (!width || width < 1) {
+
+        width =
+            window.innerWidth;
+
+    }
+
+
+    return width;
+
+}
+
+
+/*
+===========================================================
+GET DEVICE PIXEL RATIO
+===========================================================
+*/
+
+function getDPR() {
+
+    return Math.max(
+        1,
+        window.devicePixelRatio || 1
+    );
+
+}
+
+
+/*
+===========================================================
+CALCULATE DISPLAY PIXELS
+===========================================================
+*/
+
+function getRequiredPixels() {
+
+    const displayWidth =
+        getVideoDisplayWidth();
+
+    const dpr =
+        getDPR();
+
+
+    /*
+    Don't blindly multiply mobile DPR.
+
+    A phone may have DPR 3 but the video may only
+    occupy ~390 CSS pixels.
+
+    We therefore use a controlled DPR factor.
+    */
+
+    let factor = 1;
+
+
+    if (displayWidth >= 1200) {
+
+        factor =
+            Math.min(dpr, 2);
+
+    }
+
+    else if (displayWidth >= 800) {
+
+        factor =
+            Math.min(dpr, 1.75);
+
+    }
+
+    else if (displayWidth >= 500) {
+
+        factor =
+            Math.min(dpr, 1.5);
+
+    }
+
+    else {
+
+        factor =
+            Math.min(dpr, 1.25);
+
+    }
+
+
+    return displayWidth * factor;
+
+}
+
+
+/*
+===========================================================
+DEVICE / DISPLAY QUALITY LIMIT
+===========================================================
+*/
+
+function getDisplayLimit() {
+
+    const pixels =
+        getRequiredPixels();
+
+
+    /*
+    Very small phones
+    */
+
+    if (pixels < 320) {
+
+        return 240;
+
+    }
+
+
+    if (pixels < 450) {
+
+        return 360;
+
+    }
+
+
+    if (pixels < 650) {
+
+        return 480;
+
+    }
+
+
+    if (pixels < 950) {
+
+        return 720;
+
+    }
+
+
+    if (pixels < 1400) {
+
+        return 1080;
+
+    }
+
+
+    return 1440;
+
+}
+
+
+/*
+===========================================================
+DEVICE PERFORMANCE LIMIT
+===========================================================
+*/
+
+function getDevicePerformanceLimit() {
+
+    const cores =
+        navigator.hardwareConcurrency || 4;
+
+
+    /*
+    Very low-end devices
+    */
+
+    if (cores <= 2) {
+
+        return 720;
+
+    }
+
+
+    /*
+    Older / modest devices
+    */
+
+    if (cores <= 4) {
+
+        return 1080;
+
+    }
+
+
+    /*
+    Modern devices
+    */
+
+    return 1440;
+
+}
+
+
+/*
+===========================================================
+FINAL AUTO QUALITY
+===========================================================
+*/
+
+function calculateAutoQuality() {
+
+    const displayLimit =
+        getDisplayLimit();
+
+
+    const networkLimit =
+        getNetworkLimit();
+
+
+    const performanceLimit =
+        getDevicePerformanceLimit();
+
+
+    /*
+    Start with the most restrictive limit.
+    */
+
+    let quality =
+        Math.min(
+            displayLimit,
+            networkLimit,
+            performanceLimit
+        );
+
+
+    /*
+    Make sure it matches one of our actual files.
+    */
+
+    quality =
+        getClosestAvailableQuality(
+            quality
+        );
+
+
+    return quality;
+
+}
+
+
+/*
+===========================================================
+FIND BEST AVAILABLE QUALITY
+===========================================================
+*/
+
+function getClosestAvailableQuality(target) {
+
+    let selected =
+        QUALITIES[0];
+
+
+    for (const quality of QUALITIES) {
+
+        if (quality <= target) {
+
+            selected = quality;
+
+        }
+
+    }
+
+
+    return selected;
+
+}
+
+
+/*
+===========================================================
+LOAD VIDEO
+===========================================================
+*/
+
+function loadQuality(
+    quality,
+    preservePosition = true
+) {
+
+    if (!VIDEO_SOURCES[quality]) {
+
+        return;
+
+    }
+
+
+    if (quality === currentQuality) {
+
+        return;
+
+    }
+
+
+    if (switching) {
+
+        return;
+
+    }
+
+
+    switching = true;
+
+
+    /*
+    Save current playback state.
+    */
+
+    const currentTime =
+        video.currentTime || 0;
+
+
+    const wasPlaying =
+        !video.paused &&
+        !video.ended;
+
+
+    currentQuality =
+        quality;
+
+
+    loading.classList.add("show");
+
+
+    /*
+    Change source.
+    */
+
+    video.src =
+        VIDEO_SOURCES[quality];
+
+
+    video.load();
+
+
+    /*
+    Wait until metadata is available.
+    */
+
+    video.addEventListener(
+        "loadedmetadata",
+        function restorePlayback() {
+
+
+            /*
+            Restore timestamp.
+            */
+
+            if (
+                preservePosition &&
+                currentTime > 0 &&
+                currentTime < video.duration
+            ) {
+
+                try {
+
+                    video.currentTime =
+                        currentTime;
+
+                }
+                catch (e) {}
+
+            }
+
+
+            /*
+            Continue playback.
+            */
+
+            if (wasPlaying) {
+
+                video.play().catch(
+                    () => {}
+                );
+
+            }
+
+
+            loading.classList.remove(
+                "show"
+            );
+
+
+            switching = false;
+
+
+        },
+        {
+            once: true
+        }
+    );
+
+}
+
+
+/*
+===========================================================
+INITIALIZE PLAYER
+===========================================================
+*/
+
+function initializePlayer() {
+
+    autoMode = true;
+
+
+    const quality =
+        calculateAutoQuality();
+
+
+    console.log(
+        "AUTO QUALITY:",
+        quality + "p"
+    );
+
+
+    console.log(
+        "DISPLAY WIDTH:",
+        Math.round(
+            getVideoDisplayWidth()
+        ) + "px"
+    );
+
+
+    console.log(
+        "DPR:",
+        getDPR()
+    );
+
+
+    console.log(
+        "NETWORK LIMIT:",
+        getNetworkLimit() + "p"
+    );
+
+
+    console.log(
+        "DISPLAY LIMIT:",
+        getDisplayLimit() + "p"
+    );
+
+
+    console.log(
+        "DEVICE LIMIT:",
+        getDevicePerformanceLimit() + "p"
+    );
+
+
+    loadQuality(
+        quality,
+        false
+    );
+
+}
+
+
+/*
+===========================================================
+NETWORK CHANGES
+===========================================================
+*/
+
+const connection =
+    getConnection();
+
+
+if (connection) {
+
+    connection.addEventListener(
+        "change",
+        function() {
+
+
+            /*
+            Only automatically change quality
+            when Auto mode is active.
+            */
+
+            if (!autoMode) {
+
+                return;
+
+            }
+
+
+            scheduleQualityCheck();
+
+        }
+    );
+
+}
+
+
+/*
+===========================================================
+QUALITY CHECK
+===========================================================
+*/
+
+function scheduleQualityCheck() {
+
+    clearTimeout(
+        qualityTimer
+    );
+
+
+    qualityTimer =
+        setTimeout(
+            function() {
+
+
+                if (!autoMode) {
+
+                    return;
+
+                }
+
+
+                const newQuality =
+                    calculateAutoQuality();
+
+
+                if (
+                    newQuality !==
+                    currentQuality
+                ) {
+
+                    console.log(
+                        "QUALITY CHANGE:",
+                        currentQuality +
+                        "p → " +
+                        newQuality +
+                        "p"
+                    );
+
+
+                    loadQuality(
+                        newQuality,
+                        true
+                    );
+
+                }
+
+
+            },
+            1500
+        );
+
+}
+
+
+/*
+===========================================================
+WINDOW RESIZE / ROTATION
+===========================================================
+*/
+
+window.addEventListener(
+    "resize",
+    scheduleQualityCheck
+);
+
+
+window.addEventListener(
+    "orientationchange",
+    function() {
+
+        setTimeout(
+            scheduleQualityCheck,
+            1000
+        );
+
+    }
+);
+
+
+/*
+===========================================================
+INITIAL START
+===========================================================
+*/
+
+if (
+    document.readyState ===
+    "loading"
+) {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializePlayer
+    );
+
+}
+else {
+
+    initializePlayer();
+
+}
+
+
+/*
+===========================================================
+EXTRA SAFETY:
+IF VIDEO BUFFERING BECOMES BAD
+===========================================================
+*/
+
+let bufferingTimer = null;
+
+
+video.addEventListener(
+    "waiting",
+    function() {
+
+
+        if (!autoMode) {
+
+            return;
+
+        }
+
+
+        clearTimeout(
+            bufferingTimer
+        );
+
+
+        bufferingTimer =
+            setTimeout(
+                function() {
+
+
+                    const lowerQuality =
+                        getLowerQuality(
+                            currentQuality
+                        );
+
+
+                    if (
+                        lowerQuality &&
+                        lowerQuality !==
+                        currentQuality
+                    ) {
+
+                        console.log(
+                            "Buffering detected →",
+                            lowerQuality + "p"
+                        );
+
+
+                        loadQuality(
+                            lowerQuality,
+                            true
+                        );
+
+                    }
+
+
+                },
+                1800
+            );
+
+    }
+);
+
+
+/*
+===========================================================
+LOWER QUALITY
+===========================================================
+*/
+
+function getLowerQuality(
+    current
+) {
+
+    const index =
+        QUALITIES.indexOf(
+            current
+        );
+
+
+    if (index <= 0) {
+
+        return current;
+
+    }
+
+
+    /*
+    Drop one step rather than
+    jumping directly to 240p.
+    */
+
+    return QUALITIES[
+        index - 1
+    ];
+
+}
+
+</script>
+
+</body>
+
+</html>
