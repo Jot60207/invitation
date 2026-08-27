@@ -31,13 +31,8 @@ body {
     overflow: hidden;
 }
 
-body {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
 .video-wrapper {
+
     position: relative;
 
     width: 100vw;
@@ -51,7 +46,6 @@ body {
 }
 
 video {
-    display: block;
 
     width: 100%;
     height: 100%;
@@ -59,37 +53,84 @@ video {
     object-fit: contain;
 
     background: #000;
+
+    display: block;
 }
 
+
+/* Loading */
+
 .loading {
+
     position: absolute;
 
-    top: 50%;
     left: 50%;
+    top: 50%;
 
     transform: translate(-50%, -50%);
-
-    padding: 10px 16px;
-
-    border-radius: 30px;
 
     background: rgba(0,0,0,.75);
 
     color: #fff;
 
+    padding: 10px 18px;
+
+    border-radius: 30px;
+
     font-family: Arial, sans-serif;
 
     font-size: 14px;
 
-    pointer-events: none;
-
     opacity: 0;
 
-    transition: opacity .2s ease;
+    pointer-events: none;
+
+    transition: .25s;
+
 }
 
 .loading.show {
+
     opacity: 1;
+
+}
+
+
+/* Unmute button */
+
+.unmute {
+
+    position: absolute;
+
+    left: 50%;
+    bottom: 80px;
+
+    transform: translateX(-50%);
+
+    background: rgba(0,0,0,.75);
+
+    color: white;
+
+    border: 1px solid rgba(255,255,255,.35);
+
+    padding: 12px 20px;
+
+    border-radius: 30px;
+
+    font-size: 14px;
+
+    cursor: pointer;
+
+    z-index: 10;
+
+    display: none;
+
+}
+
+.unmute.show {
+
+    display: block;
+
 }
 
 </style>
@@ -104,16 +145,30 @@ video {
 
     <video
         id="invitationVideo"
-        controls
+        autoplay
+        muted
         playsinline
-        preload="metadata">
+        controls
+        preload="auto">
     </video>
+
 
     <div
         id="loading"
         class="loading">
-        Loading video...
+
+        Loading invitation...
+
     </div>
+
+
+    <button
+        id="unmute"
+        class="unmute">
+
+        🔊 Tap to enable sound
+
+    </button>
 
 </div>
 
@@ -143,12 +198,6 @@ const VIDEO_SOURCES = {
 };
 
 
-/*
-===========================================================
-AVAILABLE QUALITIES
-===========================================================
-*/
-
 const QUALITIES = [
     240,
     360,
@@ -159,24 +208,21 @@ const QUALITIES = [
 ];
 
 
-/*
-===========================================================
-VIDEO ELEMENTS
-===========================================================
-*/
-
 const video =
-    document.getElementById("invitationVideo");
+    document.getElementById(
+        "invitationVideo"
+    );
 
 const loading =
-    document.getElementById("loading");
+    document.getElementById(
+        "loading"
+    );
 
+const unmute =
+    document.getElementById(
+        "unmute"
+    );
 
-/*
-===========================================================
-CURRENT STATE
-===========================================================
-*/
 
 let currentQuality = null;
 
@@ -186,10 +232,12 @@ let autoMode = true;
 
 let qualityTimer = null;
 
+let bufferingTimer = null;
+
 
 /*
 ===========================================================
-NETWORK INFORMATION
+CONNECTION
 ===========================================================
 */
 
@@ -207,11 +255,7 @@ function getConnection() {
 
 /*
 ===========================================================
-GET NETWORK SCORE
-===========================================================
-
-Returns an approximate usable bandwidth category.
-
+NETWORK LIMIT
 ===========================================================
 */
 
@@ -221,10 +265,6 @@ function getNetworkLimit() {
         getConnection();
 
 
-    /*
-    No Network Information API
-    */
-
     if (!connection) {
 
         return 1080;
@@ -233,7 +273,7 @@ function getNetworkLimit() {
 
 
     /*
-    Data Saver
+    DATA SAVER
     */
 
     if (connection.saveData) {
@@ -243,17 +283,9 @@ function getNetworkLimit() {
     }
 
 
-    /*
-    Effective connection type
-    */
-
     const type =
         connection.effectiveType || "";
 
-
-    /*
-    Very slow connections
-    */
 
     if (type === "slow-2g") {
 
@@ -276,41 +308,39 @@ function getNetworkLimit() {
     }
 
 
-    /*
-    Downlink estimate
-    */
-
-    const downlink =
-        Number(connection.downlink) || 0;
+    const speed =
+        Number(
+            connection.downlink
+        ) || 0;
 
 
-    if (downlink > 0) {
+    if (speed > 0) {
 
-        if (downlink < 0.7) {
+        if (speed < 0.7) {
 
             return 240;
 
         }
 
-        if (downlink < 1.5) {
+        if (speed < 1.5) {
 
             return 360;
 
         }
 
-        if (downlink < 3) {
+        if (speed < 3) {
 
             return 480;
 
         }
 
-        if (downlink < 6) {
+        if (speed < 6) {
 
             return 720;
 
         }
 
-        if (downlink < 10) {
+        if (speed < 10) {
 
             return 1080;
 
@@ -321,10 +351,6 @@ function getNetworkLimit() {
     }
 
 
-    /*
-    Unknown speed
-    */
-
     return 1080;
 
 }
@@ -332,45 +358,34 @@ function getNetworkLimit() {
 
 /*
 ===========================================================
-GET ACTUAL VIDEO DISPLAY SIZE
+DISPLAY WIDTH
 ===========================================================
 */
 
-function getVideoDisplayWidth() {
+function getDisplayWidth() {
 
     const rect =
         video.getBoundingClientRect();
 
 
-    /*
-    The actual CSS-pixel width of the video
-    on the visitor's screen.
-    */
+    if (
+        rect.width &&
+        rect.width > 1
+    ) {
 
-    let width =
-        rect.width;
-
-
-    /*
-    Fallback
-    */
-
-    if (!width || width < 1) {
-
-        width =
-            window.innerWidth;
+        return rect.width;
 
     }
 
 
-    return width;
+    return window.innerWidth;
 
 }
 
 
 /*
 ===========================================================
-GET DEVICE PIXEL RATIO
+DEVICE PIXEL RATIO
 ===========================================================
 */
 
@@ -386,80 +401,66 @@ function getDPR() {
 
 /*
 ===========================================================
-CALCULATE DISPLAY PIXELS
+DISPLAY LIMIT
 ===========================================================
 */
 
-function getRequiredPixels() {
+function getDisplayLimit() {
 
-    const displayWidth =
-        getVideoDisplayWidth();
+    const width =
+        getDisplayWidth();
 
     const dpr =
         getDPR();
 
 
-    /*
-    Don't blindly multiply mobile DPR.
-
-    A phone may have DPR 3 but the video may only
-    occupy ~390 CSS pixels.
-
-    We therefore use a controlled DPR factor.
-    */
-
     let factor = 1;
 
 
-    if (displayWidth >= 1200) {
+    if (width >= 1200) {
 
         factor =
-            Math.min(dpr, 2);
+            Math.min(
+                dpr,
+                2
+            );
 
     }
 
-    else if (displayWidth >= 800) {
+    else if (width >= 800) {
 
         factor =
-            Math.min(dpr, 1.75);
+            Math.min(
+                dpr,
+                1.75
+            );
 
     }
 
-    else if (displayWidth >= 500) {
+    else if (width >= 500) {
 
         factor =
-            Math.min(dpr, 1.5);
+            Math.min(
+                dpr,
+                1.5
+            );
 
     }
 
     else {
 
         factor =
-            Math.min(dpr, 1.25);
+            Math.min(
+                dpr,
+                1.25
+            );
 
     }
 
 
-    return displayWidth * factor;
-
-}
-
-
-/*
-===========================================================
-DEVICE / DISPLAY QUALITY LIMIT
-===========================================================
-*/
-
-function getDisplayLimit() {
-
     const pixels =
-        getRequiredPixels();
+        width * factor;
 
-
-    /*
-    Very small phones
-    */
 
     if (pixels < 320) {
 
@@ -467,13 +468,11 @@ function getDisplayLimit() {
 
     }
 
-
     if (pixels < 450) {
 
         return 360;
 
     }
-
 
     if (pixels < 650) {
 
@@ -481,20 +480,17 @@ function getDisplayLimit() {
 
     }
 
-
     if (pixels < 950) {
 
         return 720;
 
     }
 
-
     if (pixels < 1400) {
 
         return 1080;
 
     }
-
 
     return 1440;
 
@@ -503,19 +499,15 @@ function getDisplayLimit() {
 
 /*
 ===========================================================
-DEVICE PERFORMANCE LIMIT
+DEVICE PERFORMANCE
 ===========================================================
 */
 
-function getDevicePerformanceLimit() {
+function getPerformanceLimit() {
 
     const cores =
         navigator.hardwareConcurrency || 4;
 
-
-    /*
-    Very low-end devices
-    */
 
     if (cores <= 2) {
 
@@ -524,20 +516,12 @@ function getDevicePerformanceLimit() {
     }
 
 
-    /*
-    Older / modest devices
-    */
-
     if (cores <= 4) {
 
         return 1080;
 
     }
 
-
-    /*
-    Modern devices
-    */
 
     return 1440;
 
@@ -552,62 +536,56 @@ FINAL AUTO QUALITY
 
 function calculateAutoQuality() {
 
-    const displayLimit =
+    const display =
         getDisplayLimit();
 
-
-    const networkLimit =
+    const network =
         getNetworkLimit();
 
+    const performance =
+        getPerformanceLimit();
 
-    const performanceLimit =
-        getDevicePerformanceLimit();
-
-
-    /*
-    Start with the most restrictive limit.
-    */
 
     let quality =
         Math.min(
-            displayLimit,
-            networkLimit,
-            performanceLimit
+            display,
+            network,
+            performance
         );
 
 
-    /*
-    Make sure it matches one of our actual files.
-    */
-
-    quality =
-        getClosestAvailableQuality(
-            quality
-        );
-
-
-    return quality;
+    return getClosestQuality(
+        quality
+    );
 
 }
 
 
 /*
 ===========================================================
-FIND BEST AVAILABLE QUALITY
+CLOSEST QUALITY
 ===========================================================
 */
 
-function getClosestAvailableQuality(target) {
+function getClosestQuality(
+    target
+) {
 
     let selected =
         QUALITIES[0];
 
 
-    for (const quality of QUALITIES) {
+    for (
+        const quality
+        of QUALITIES
+    ) {
 
-        if (quality <= target) {
+        if (
+            quality <= target
+        ) {
 
-            selected = quality;
+            selected =
+                quality;
 
         }
 
@@ -630,14 +608,18 @@ function loadQuality(
     preservePosition = true
 ) {
 
-    if (!VIDEO_SOURCES[quality]) {
+    if (
+        !VIDEO_SOURCES[quality]
+    ) {
 
         return;
 
     }
 
 
-    if (quality === currentQuality) {
+    if (
+        currentQuality === quality
+    ) {
 
         return;
 
@@ -654,11 +636,7 @@ function loadQuality(
     switching = true;
 
 
-    /*
-    Save current playback state.
-    */
-
-    const currentTime =
+    const oldTime =
         video.currentTime || 0;
 
 
@@ -671,12 +649,10 @@ function loadQuality(
         quality;
 
 
-    loading.classList.add("show");
+    loading.classList.add(
+        "show"
+    );
 
-
-    /*
-    Change source.
-    */
 
     video.src =
         VIDEO_SOURCES[quality];
@@ -685,61 +661,83 @@ function loadQuality(
     video.load();
 
 
-    /*
-    Wait until metadata is available.
-    */
-
     video.addEventListener(
+
         "loadedmetadata",
-        function restorePlayback() {
+
+        function() {
 
 
             /*
-            Restore timestamp.
+            Restore position.
             */
 
             if (
                 preservePosition &&
-                currentTime > 0 &&
-                currentTime < video.duration
+                oldTime > 0 &&
+                oldTime < video.duration
             ) {
 
                 try {
 
                     video.currentTime =
-                        currentTime;
+                        oldTime;
 
                 }
-                catch (e) {}
+                catch(e) {}
 
             }
 
 
             /*
-            Continue playback.
+            AUTOPLAY
             */
 
-            if (wasPlaying) {
+            video.muted = true;
 
-                video.play().catch(
-                    () => {}
+
+            video.play()
+
+                .then(
+                    function() {
+
+                        /*
+                        Autoplay succeeded.
+                        */
+
+                        loading.classList.remove(
+                            "show"
+                        );
+
+                    }
+                )
+
+                .catch(
+                    function() {
+
+                        /*
+                        Browser stopped autoplay.
+                        */
+
+                        loading.classList.remove(
+                            "show"
+                        );
+
+                        showPlayHelp();
+
+                    }
                 );
-
-            }
-
-
-            loading.classList.remove(
-                "show"
-            );
 
 
             switching = false;
 
 
         },
+
         {
             once: true
         }
+
     );
 
 }
@@ -747,54 +745,158 @@ function loadQuality(
 
 /*
 ===========================================================
-INITIALIZE PLAYER
+AUTOPLAY
 ===========================================================
 */
 
-function initializePlayer() {
+function startAutoplay() {
 
-    autoMode = true;
+    video.muted = true;
 
+    video.autoplay = true;
+
+
+    video.play()
+
+        .then(
+            function() {
+
+                console.log(
+                    "Autoplay started"
+                );
+
+            }
+        )
+
+        .catch(
+            function(error) {
+
+                console.log(
+                    "Autoplay blocked:",
+                    error
+                );
+
+                showPlayHelp();
+
+            }
+        );
+
+}
+
+
+/*
+===========================================================
+SHOW UNMUTE
+===========================================================
+*/
+
+function showPlayHelp() {
+
+    /*
+    The video can still autoplay muted.
+    */
+
+    if (video.muted) {
+
+        unmute.classList.add(
+            "show"
+        );
+
+    }
+
+}
+
+
+/*
+===========================================================
+UNMUTE BUTTON
+===========================================================
+*/
+
+unmute.addEventListener(
+    "click",
+    function() {
+
+        video.muted = false;
+
+        video.volume = 1;
+
+        video.play().catch(
+            function() {}
+        );
+
+
+        unmute.classList.remove(
+            "show"
+        );
+
+    }
+);
+
+
+/*
+===========================================================
+USER INTERACTION
+===========================================================
+*/
+
+document.addEventListener(
+    "click",
+    function() {
+
+        /*
+        If the user interacts with the page,
+        try enabling sound.
+        */
+
+        if (video.paused) {
+
+            video.play().catch(
+                function() {}
+            );
+
+        }
+
+    },
+    {
+        once: true
+    }
+);
+
+
+/*
+===========================================================
+INITIAL QUALITY
+===========================================================
+*/
+
+function initialize() {
 
     const quality =
         calculateAutoQuality();
 
 
     console.log(
-        "AUTO QUALITY:",
+        "Selected quality:",
         quality + "p"
     );
 
 
     console.log(
-        "DISPLAY WIDTH:",
-        Math.round(
-            getVideoDisplayWidth()
-        ) + "px"
-    );
-
-
-    console.log(
-        "DPR:",
-        getDPR()
-    );
-
-
-    console.log(
-        "NETWORK LIMIT:",
+        "Network limit:",
         getNetworkLimit() + "p"
     );
 
 
     console.log(
-        "DISPLAY LIMIT:",
+        "Display limit:",
         getDisplayLimit() + "p"
     );
 
 
     console.log(
-        "DEVICE LIMIT:",
-        getDevicePerformanceLimit() + "p"
+        "Device limit:",
+        getPerformanceLimit() + "p"
     );
 
 
@@ -808,7 +910,7 @@ function initializePlayer() {
 
 /*
 ===========================================================
-NETWORK CHANGES
+NETWORK CHANGE
 ===========================================================
 */
 
@@ -821,12 +923,6 @@ if (connection) {
     connection.addEventListener(
         "change",
         function() {
-
-
-            /*
-            Only automatically change quality
-            when Auto mode is active.
-            */
 
             if (!autoMode) {
 
@@ -860,7 +956,6 @@ function scheduleQualityCheck() {
         setTimeout(
             function() {
 
-
                 if (!autoMode) {
 
                     return;
@@ -878,7 +973,7 @@ function scheduleQualityCheck() {
                 ) {
 
                     console.log(
-                        "QUALITY CHANGE:",
+                        "Changing quality:",
                         currentQuality +
                         "p → " +
                         newQuality +
@@ -893,7 +988,6 @@ function scheduleQualityCheck() {
 
                 }
 
-
             },
             1500
         );
@@ -903,7 +997,7 @@ function scheduleQualityCheck() {
 
 /*
 ===========================================================
-WINDOW RESIZE / ROTATION
+RESIZE / ROTATION
 ===========================================================
 */
 
@@ -928,42 +1022,13 @@ window.addEventListener(
 
 /*
 ===========================================================
-INITIAL START
+BUFFERING DETECTION
 ===========================================================
 */
-
-if (
-    document.readyState ===
-    "loading"
-) {
-
-    document.addEventListener(
-        "DOMContentLoaded",
-        initializePlayer
-    );
-
-}
-else {
-
-    initializePlayer();
-
-}
-
-
-/*
-===========================================================
-EXTRA SAFETY:
-IF VIDEO BUFFERING BECOMES BAD
-===========================================================
-*/
-
-let bufferingTimer = null;
-
 
 video.addEventListener(
     "waiting",
     function() {
-
 
         if (!autoMode) {
 
@@ -982,26 +1047,25 @@ video.addEventListener(
                 function() {
 
 
-                    const lowerQuality =
+                    const lower =
                         getLowerQuality(
                             currentQuality
                         );
 
 
                     if (
-                        lowerQuality &&
-                        lowerQuality !==
+                        lower !==
                         currentQuality
                     ) {
 
                         console.log(
-                            "Buffering detected →",
-                            lowerQuality + "p"
+                            "Buffering → switching to",
+                            lower + "p"
                         );
 
 
                         loadQuality(
-                            lowerQuality,
+                            lower,
                             true
                         );
 
@@ -1009,7 +1073,7 @@ video.addEventListener(
 
 
                 },
-                1800
+                2000
             );
 
     }
@@ -1039,14 +1103,33 @@ function getLowerQuality(
     }
 
 
-    /*
-    Drop one step rather than
-    jumping directly to 240p.
-    */
-
     return QUALITIES[
         index - 1
     ];
+
+}
+
+
+/*
+===========================================================
+START
+===========================================================
+*/
+
+if (
+    document.readyState ===
+    "loading"
+) {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initialize
+    );
+
+}
+else {
+
+    initialize();
 
 }
 
